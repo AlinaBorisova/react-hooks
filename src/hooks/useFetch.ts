@@ -14,26 +14,43 @@ export function useFetch<T>(url: string) {
     setIsLoading(true);
     setError(null);
 
+    let retries = 0;
+    const MAX_RETRIES = 3;
+    const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
     const { params, signal } = options;
     const queryString = params ? `?${new URLSearchParams(params as Record<string, string>).toString()}` : '';
     const finalUrl = `${url}${queryString}`;
 
     try {
-      const response = await fetch(finalUrl, { signal });
+      while (retries < MAX_RETRIES) {
 
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
+        try {
+          const response = await fetch(finalUrl, { signal });
 
-      const result = await response.json();
-      setData(result);
-    } catch (e) {
-      if ((e as Error).name === 'AbortError') {
-        console.log('Запрос был отменен');
-        return;
+          if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+          }
+
+          const result = await response.json();
+          setData(result);
+          break;
+        } catch (e) {
+          
+          if ((e as Error).name === 'AbortError') {
+            console.log('Запрос был отменен');
+            return;
+          }
+          
+          await delay(1000 * retries);
+          retries++;
+
+          if (retries === MAX_RETRIES) {
+            setError(e as Error);
+            throw new Error('Превышено количество попыток');
+          }
+        }
       }
-      
-      setError(e as Error);
     } finally {
       setIsLoading(false);
     }
@@ -48,8 +65,6 @@ export function useFetch<T>(url: string) {
       controller.abort();
     };
   }, [url]);
-
-
 
   return {
     data,
